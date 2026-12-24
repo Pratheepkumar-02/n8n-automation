@@ -1,0 +1,187 @@
+{
+  "name": "Simple ETL - Process",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Fileupload",
+        "formDescription": "Student data upload",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "file upload",
+              "fieldType": "file"
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        -464,
+        0
+      ],
+      "id": "0167db8e-16ad-497e-a00d-5b53f7cc6cb1",
+      "name": "On form submission",
+      "webhookId": "2bea781a-74e3-45a9-93fb-a20c3bf7ceb1"
+    },
+    {
+      "parameters": {
+        "binaryPropertyName": "file_upload",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        -240,
+        0
+      ],
+      "id": "f76fdabf-2be0-4f67-bcc5-b474ed956b85",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Clean this student enrollment row and return ONLY a valid JSON object.\n\nRow data:{{JSON.stringify($json)}}\n\nCleaning Rules:\n\nName: Convert to Title Case (Example: pratheep d → Pratheep D).\n\nEmail: Validate the email address. If invalid or empty, set to INVALID_EMAIL.\n\nPhone: Remove non-numeric characters. If fewer than 10 digits, set to MISSING.\n\nNormalize valid course names. If no valid match exists, set to UNKNOWN.\n\nFee: Convert to a numeric-based Boolean value:\n\nIf the Fee column contains any numeric value greater than 0, set to Yes.\n\nIf the Fee column is empty, zero, or contains no numeric value, set to No.\n\nCity: Convert to Title Case. If empty, set to UNKNOWN.\n\nEnrolled_Date: Convert the date to YYYY-MM-DD format. If invalid or empty, set to UNKNOWN.",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": []
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        -16,
+        0
+      ],
+      "id": "21ea0867-21d6-4e2a-a5b3-2a40974865be",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        -128,
+        208
+      ],
+      "id": "40ce4299-ec5e-4f6d-a30e-bc749a83c9eb",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "4EWBqjLjZ8NTNybf",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nfunction titleCase(value) {\n    if (!value || !String(value).trim()) return \"UNKNOWN\";\n\n    return String(value)\n        .trim()\n        .toLowerCase()\n        .replace(/\\b[a-z]/g, c => c.toUpperCase());\n}\n\nfunction cleanEmail(value) {\n    if (!value) return \"INVALID_EMAIL\";\n\n    const email = String(value).trim().toLowerCase();\n\n    return /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)\n        ? email\n        : \"INVALID_EMAIL\";\n}\n\nfunction cleanPhone(value) {\n    if (!value) return \"MISSING\";\n\n    const phone = String(value).replace(/\\D/g, \"\");\n\n    return phone.length < 10 ? \"MISSING\" : phone;\n}\n\nfunction cleanCourse(value) {\n    if (!value) return \"UNKNOWN\";\n\n    const course = String(value)\n        .toLowerCase()\n        .replace(/[^a-z0-9]/g, \"\");\n\n    const courses = {\n        \"businessanalytics\": \"Business Analytics\",\n        \"cybersecurity\": \"Cybersecurity\",\n        \"aimachinelearning\": \"AI & Machine Learning\",\n        \"aiml\": \"AI & Machine Learning\",\n        \"uiuxdesign\": \"UI/UX Design\"\n    };\n\n    return courses[course] || \"UNKNOWN\";\n}\n\nfunction cleanFees(value) {\n    if (value === null || value === undefined || value === \"\") {\n        return \"No\";\n    }\n\n    const numbers = String(value).match(/\\d+(?:\\.\\d+)?/g);\n\n    if (!numbers) return \"No\";\n\n    return numbers.some(n => Number(n) > 0) ? \"Yes\" : \"No\";\n}\n\nfunction validateDate(year, month, day) {\n    const date = new Date(Date.UTC(year, month - 1, day));\n\n    if (\n        date.getUTCFullYear() !== year ||\n        date.getUTCMonth() !== month - 1 ||\n        date.getUTCDate() !== day\n    ) {\n        return \"UNKNOWN\";\n    }\n\n    return date.toISOString().slice(0, 10);\n}\n\nfunction cleanDate(value) {\n    if (!value) return \"UNKNOWN\";\n\n    const date = String(value).trim();\n\n    let match = date.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})$/);\n\n    if (match) {\n        return validateDate(\n            Number(match[1]),\n            Number(match[2]),\n            Number(match[3])\n        );\n    }\n\n    match = date.match(/^(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4})$/);\n\n    if (match) {\n        return validateDate(\n            Number(match[3]),\n            Number(match[2]),\n            Number(match[1])\n        );\n    }\n\n    return \"UNKNOWN\";\n}\n\n// Extract original student data\nfunction extractData(row) {\n\n    // Direct JSON input\n    if (row[\"Student ID\"] || row[\"Name\"]) {\n        return row;\n    }\n\n    // AI Agent output inside text field\n    if (typeof row.text === \"string\") {\n        let text = row.text.trim();\n\n        // Remove Markdown JSON fences\n        text = text\n            .replace(/^```json\\s*/i, \"\")\n            .replace(/^```\\s*/i, \"\")\n            .replace(/\\s*```$/, \"\");\n\n        try {\n            return JSON.parse(text);\n        } catch (error) {\n            throw new Error(\"Invalid JSON received in text field: \" + text);\n        }\n    }\n\n    // Nested JSON\n    if (row.json && typeof row.json === \"object\") {\n        return row.json;\n    }\n\n    return row;\n}\n\nreturn $input.all().map(item => {\n\n    const row = extractData(item.json);\n\n    return {\n        json: {\n            \"Student ID\": row[\"Student ID\"] || \"UNKNOWN\",\n            \"Name\": titleCase(row[\"Name\"]),\n            \"Email\": cleanEmail(row[\"Email\"]),\n            \"Phone\": cleanPhone(row[\"Phone\"]),\n            \"Course\": cleanCourse(row[\"Course\"]),\n            \"Fees\": cleanFees(row[\"Fees\"] ?? row[\"Fee\"]),\n            \"City\": titleCase(row[\"City\"]),\n            \"Enrollment Date\": cleanDate(\n                row[\"Enrollment Date\"] ??\n                row[\"Enrolled_Date\"] ??\n                row[\"Enrolled Date\"]\n            )\n        }\n    };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        0
+      ],
+      "id": "82d6c693-24d6-4e9b-b918-4929c1fbde3c",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        0
+      ],
+      "id": "62997c44-617f-4002-9e01-6104a715122a",
+      "name": "Convert to File"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Convert to File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "173c67e2-9214-4768-a5d0-99b6eeee8ec9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b1d33816fc67bd773f27b8b1a1e9a428611c01f1e47c8e5ab27f77dcf32f098d"
+  },
+  "nodeGroups": [],
+  "id": "JrXOc52b0DUbpxVC",
+  "tags": []
+}

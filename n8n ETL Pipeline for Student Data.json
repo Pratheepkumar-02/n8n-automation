@@ -1,0 +1,379 @@
+{
+  "name": "n8n ETL Pipeline for Student Data",
+  "nodes": [
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-6.1-terra"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        32,
+        224
+      ],
+      "id": "8b60a140-fc79-4da7-88d3-780a0eb79943",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "4EWBqjLjZ8NTNybf",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "xls",
+        "options": {
+          "fileName": "Chennai_Students_Valid_Emails"
+        }
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.2,
+      "position": [
+        992,
+        -352
+      ],
+      "id": "c2c56f15-7288-446b-9e4e-096f2e8bc44a",
+      "name": "Chennai_Students_Valid_Emails"
+    },
+    {
+      "parameters": {
+        "operation": "xls",
+        "options": {
+          "fileName": "Student_Cleaned_Data"
+        }
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.2,
+      "position": [
+        1008,
+        -96
+      ],
+      "id": "8eeee2a5-37a5-40fc-86bb-9f792d7f354f",
+      "name": "Student_Cleaned_Data"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "da336d39-1ec4-4811-ac68-268de13845bb",
+              "leftValue": "={{ $json.City }}",
+              "rightValue": "Chennai",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "ff48e41f-9744-4a67-856b-5d14cfb46642",
+              "leftValue": "={{ $json.Email }}",
+              "rightValue": "INVALID_EMAIL",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        704,
+        -192
+      ],
+      "id": "410dcb20-dfa2-4e3d-8255-ae17006f8088",
+      "name": "Check student location"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nfunction cleanValue(value) {\n  if (value === null || value === undefined || value === \"\") {\n    return \"UNKNOWN\";\n  }\n  return String(value).trim();\n}\n\nfunction toTitleCase(value) {\n  return cleanValue(value)\n    .toLowerCase()\n    .replace(/\\b\\w/g, char => char.toUpperCase());\n}\n\nfunction cleanPhone(value) {\n  const digits = String(value || \"\").replace(/\\D/g, \"\");\n  return digits.length < 10 ? \"MISSING\" : digits;\n}\n\nfunction cleanEmail(value) {\n  const email = String(value || \"\").trim().toLowerCase();\n  const pattern = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;\n  return pattern.test(email) ? email : \"INVALID_EMAIL\";\n}\n\nfunction cleanDate(value) {\n  if (!value || value === \"UNKNOWN\") return \"UNKNOWN\";\n\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return \"UNKNOWN\";\n\n  return date.toISOString().split(\"T\")[0];\n}\n\nfunction parseAIOutput(item) {\n  let data = item.json;\n\n  // Handle AI output stored as a string\n  if (typeof data === \"string\") {\n    data = JSON.parse(data);\n  }\n\n  // Handle AI output inside a text field\n  if (data.text) {\n    let text = data.text.trim();\n\n    // Remove Markdown JSON code fences\n    text = text\n      .replace(/^```json\\s*/i, \"\")\n      .replace(/^```\\s*/i, \"\")\n      .replace(/\\s*```$/, \"\");\n\n    data = JSON.parse(text);\n  }\n\n  // Handle JSON encoded as a string\n  if (typeof data === \"string\") {\n    data = JSON.parse(data);\n  }\n\n  return data;\n}\n\nreturn $input.all().map(item => {\n  try {\n    const data = parseAIOutput(item);\n\n    return {\n      json: {\n        Student_ID: cleanValue(data.Student_ID),\n        Name: toTitleCase(data.Name),\n        Email: cleanEmail(data.Email),\n        Phone: cleanPhone(data.Phone),\n        Course: toTitleCase(data.Course),\n        Fee_Paid: [\"yes\", \"true\"].includes(\n          String(data.Fee_Paid).trim().toLowerCase()\n        ),\n        City: toTitleCase(data.City),\n        Enrolled_Date: cleanDate(data.Enrolled_Date)\n      }\n    };\n\n  } catch (error) {\n    return {\n      json: {\n        error: \"JSON parsing failed\",\n        details: error.message\n      }\n    };\n  }\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -16
+      ],
+      "id": "e998bfd2-e2e3-43f6-9c28-6ccfede98cbd",
+      "name": "Data Clean"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        352,
+        -32
+      ],
+      "id": "1afa4323-7c81-43dd-8e49-00e35d97b585",
+      "name": "Iterate Student Records"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Clean this student enrollment row and return only a JSON object.\n\n\n\nRow data: {{ JSON.stringify($json) }}\n\n\n\nRules:\n\n- Name: Title Case (Pratheep D)\n- Email: if invalid set INVALID_EMAIL\n- Phone: if less than 10 digits set MISSING\n- Course: Title Case (Python, Machine Learning, Data Science)\n- Fee_Paid: yes/Yes = true, no/NO = false\n- City: Title Case, empty= UNKNOWN\n- Enrolled_Date: convert to YYYY-MM-DD\n\n\n\nReturn only raw JSON. No explanation. No markdown",
+        "hasOutputParser": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        -80,
+        -32
+      ],
+      "id": "134ef2dc-8f3d-4d4d-8b1d-7a79c06d032d",
+      "name": "LLM Data Validator"
+    },
+    {
+      "parameters": {
+        "binaryPropertyName": "Upload_Data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        -304,
+        -32
+      ],
+      "id": "37ae06f7-d757-436f-9ca0-86086afb24bb",
+      "name": "Extract CSV Records"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json['Upload Data'] }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "array",
+                      "operation": "notEmpty",
+                      "singleValue": true
+                    },
+                    "id": "1c457898-1837-4d57-83bf-f07287496703"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "File exists"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "8763ee00-1a84-459c-9dde-c63fe192ed88",
+                    "leftValue": "={{ $json['Upload Data'] }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "array",
+                      "operation": "empty",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "File not exists"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "none"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        -576,
+        -16
+      ],
+      "id": "b22c13f6-73c7-46d8-9806-8d5e048cf89e",
+      "name": "File exists?"
+    },
+    {
+      "parameters": {
+        "formTitle": "Upload_Data",
+        "formDescription": "Student data upload",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Upload Data",
+              "fieldType": "file"
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        -784,
+        -16
+      ],
+      "id": "a29be028-8282-4014-8e91-db685ef57f59",
+      "name": "Data Upload",
+      "webhookId": "fcf48137-2065-49d8-b93a-4ee337ac440d"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "LLM Data Validator",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chennai_Students_Valid_Emails": {
+      "main": [
+        []
+      ]
+    },
+    "Check student location": {
+      "main": [
+        [
+          {
+            "node": "Chennai_Students_Valid_Emails",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Student_Cleaned_Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Clean": {
+      "main": [
+        [
+          {
+            "node": "Iterate Student Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Iterate Student Records": {
+      "main": [
+        [
+          {
+            "node": "Check student location",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Data Clean",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM Data Validator": {
+      "main": [
+        [
+          {
+            "node": "Iterate Student Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract CSV Records": {
+      "main": [
+        [
+          {
+            "node": "LLM Data Validator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "File exists?": {
+      "main": [
+        [
+          {
+            "node": "Extract CSV Records",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Data Upload": {
+      "main": [
+        [
+          {
+            "node": "File exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "c86c3182-6ef7-4acb-9ecd-c388158e1f6d",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b1d33816fc67bd773f27b8b1a1e9a428611c01f1e47c8e5ab27f77dcf32f098d"
+  },
+  "nodeGroups": [],
+  "id": "R3I7vO16SmUxfq7b",
+  "tags": []
+}
